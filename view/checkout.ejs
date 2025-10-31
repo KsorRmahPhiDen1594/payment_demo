@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <title>Thanh toán Bitcoin</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="checkout-container">
+    <div class="product-card">
+  <img src="https://cdnv2.tgdd.vn/mwg-static/tgdd/Products/Images/7264/333114/citizen-bi5124-50l-nam-thumb-638702014143012592-600x600.jpg" alt="MVMT Watch" class="product-image">
+      <div class="product-info">
+        <h1><%= item.name %></h1>
+        <p><b>Mô tả:</b> <%= item.details %></p>
+        <p><b>Giá:</b> <%= item.priceBTC %> BTC</p>
+
+        <div class="network-select">
+          <label for="network">Mạng:</label>
+          <select id="network">
+            <option value="testnet">Testnet (mặc định)</option>
+            <option value="mainnet">Mainnet</option>
+          </select>
+        </div>
+
+        <button class="pay-btn">💰 Thanh toán bằng BTC</button>
+      </div>
+    </div>
+
+    <!-- Khung thông tin thanh toán -->
+    <div id="invoice-panel" class="invoice-panel">
+      <h3>🧾 Hóa đơn thanh toán</h3>
+      <p><b>Địa chỉ ví:</b> <span id="pay-address"></span> 
+         <button id="copy-addr">📋 Sao chép</button></p>
+      <p><b>Số tiền cần trả:</b> <span id="pay-amount"></span> BTC</p>
+      <img id="qr" src="" alt="QR" class="qr-image" />
+      <p id="status" class="status-text">Đang chờ thanh toán...</p>
+      <a id="explorer" href="#" target="_blank" class="explorer-link">Xem trên block explorer</a>
+    </div>
+  </div>
+
+  <script>
+    (function(){
+      const payBtn = document.querySelector('.pay-btn');
+      const invoicePanel = document.getElementById('invoice-panel');
+      const payAddressEl = document.getElementById('pay-address');
+      const payAmountEl = document.getElementById('pay-amount');
+      const qrEl = document.getElementById('qr');
+      const statusEl = document.getElementById('status');
+      const explorerEl = document.getElementById('explorer');
+      const copyBtn = document.getElementById('copy-addr');
+      let pollTimer = null;
+
+      payBtn.addEventListener('click', async function(){
+        const network = document.getElementById('network').value || 'testnet';
+        const amountBTC = (<%= item.priceBTC %>);
+        statusEl.textContent = 'Đang tạo hóa đơn...';
+        try {
+          const resp = await fetch('/api/payments/create-invoice', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ itemId: 'item-1', amountBTC, network })
+          });
+          const data = await resp.json();
+          if (!resp.ok) throw new Error(data.error || 'failed');
+
+          payAddressEl.textContent = data.address;
+          payAmountEl.textContent = data.amountBTC;
+          const uri = `bitcoin:${data.address}?amount=${data.amountBTC}`;
+          qrEl.src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(uri)}`;
+          explorerEl.href = data.explorer;
+          invoicePanel.style.display = 'block';
+          statusEl.textContent = 'Đang chờ thanh toán...';
+
+          if (pollTimer) clearInterval(pollTimer);
+          pollTimer = setInterval(async ()=>{
+            try {
+              const s = await (await fetch(`/api/payments/${data.invoiceId}/status`)).json();
+              if (s.paid) {
+                statusEl.textContent = '✅ ĐÃ THANH TOÁN';
+                statusEl.classList.add('paid');
+                clearInterval(pollTimer);
+              } else {
+                const received = (s.received || 0) / 1e8;
+                statusEl.textContent = `Đã nhận ${received} BTC — chờ đủ ${data.amountBTC} BTC...`;
+              }
+            } catch (e) { console.error(e); }
+          }, 8000);
+        } catch (err) {
+          console.error(err);
+          statusEl.textContent = '❌ Lỗi khi tạo hóa đơn.';
+        }
+      });
+
+      copyBtn.addEventListener('click', function(){
+        const addr = payAddressEl.textContent || '';
+        if (!addr) return;
+        navigator.clipboard.writeText(addr).then(()=>{
+          copyBtn.textContent = '✅ Đã sao chép';
+          setTimeout(()=> copyBtn.textContent = '📋 Sao chép', 1500);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
